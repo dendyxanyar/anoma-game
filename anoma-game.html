@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Shrimp Game by @dendyrho</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #111827ee;
+      --accent: #22d3ee;
+      --text: #e5e7eb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Noto Sans, Ubuntu, Cantarell, Helvetica Neue, Arial;
+      background: radial-gradient(1000px 600px at 50% -200px, #1f2937, var(--bg));
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+    }
+    .wrap { width: min(92vw, 720px); }
+    header { text-align: center; margin: 18px 0 10px; }
+    h1 { margin: 0 0 6px; font-size: clamp(20px, 3.6vw, 34px); letter-spacing: 0.4px; }
+    .meta { opacity: .8; font-size: 14px; }
+    .game { background: #0b1020; border: 1px solid #233; border-radius: 16px; box-shadow: 0 12px 40px #0008, inset 0 0 0 1px #000; padding: 16px; display: grid; gap: 12px; }
+    canvas { width: 100%; aspect-ratio: 1 / 1; image-rendering: pixelated; background: radial-gradient(300px 200px at 70% 30%, #0d1b2a, #050914); border-radius: 12px; display: block; }
+    .hud { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .pill { background: var(--panel); border: 1px solid #222a; padding: 8px 12px; border-radius: 999px; }
+    .btns { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 8px; }
+    button { background: #0b1220; color: var(--text); border: 1px solid #223; border-radius: 10px; padding: 8px 10px; cursor: pointer; transition: transform .06s ease, background .2s ease; font-weight: 600; letter-spacing: .3px; }
+    button:hover { background: #0c1a2f; }
+    button:active { transform: translateY(1px); }
+    .mobile { display: none; }
+    @media (max-width: 680px) { .mobile { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } }
+    .credit { text-align:center; opacity:.7; font-size: 12px; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>🦐 Wizard Shrimp Snake</h1>
+      <div class="meta">Arrow keys / WASD to move • Space to pause • R to restart</div>
+    </header>
+
+    <section class="game">
+      <div class="hud">
+        <div class="pill">Score: <strong id="score">0</strong></div>
+        <div class="pill">Speed: <strong id="speed">1x</strong></div>
+        <div class="pill">Status: <strong id="status">Ready</strong></div>
+      </div>
+      <canvas id="c" width="600" height="600"></canvas>
+      <div class="btns">
+        <button id="btn-pause">Pause / Resume</button>
+        <button id="btn-restart">Restart</button>
+        <button id="btn-slower">Slower</button>
+        <button id="btn-faster">Faster</button>
+      </div>
+      <div class="mobile">
+        <button data-dir="up">⬆️</button>
+        <div style="display:grid; grid-template-columns:repeat(2,1fr); gap:8px;">
+          <button data-dir="left">⬅️</button>
+          <button data-dir="right">➡️</button>
+        </div>
+        <button data-dir="down">⬇️</button>
+      </div>
+      <div class="credit">🦐 Eat blue dots to grow longer.</div>
+    </section>
+  </div>
+
+  <script>
+  // ==== Basic setup ====
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const grid = 24;
+  const cells = canvas.width / grid;
+
+  // ==== Game state ====
+  let snake, dir, nextDir, food, running, score, tickMs, timer;
+
+  function reset() {
+    snake = [{x: 12, y: 12}];
+    dir = {x: 1, y: 0};
+    nextDir = {x: 1, y: 0};
+    spawnFood();
+    running = true;
+    score = 0;
+    tickMs = 140;
+    updateHUD();
+    if (timer) clearInterval(timer);
+    timer = setInterval(tick, tickMs);
+    draw();
+  }
+
+  function spawnFood() {
+    do {
+      food = { x: Math.floor(Math.random() * cells), y: Math.floor(Math.random() * cells) };
+    } while (snake.some(s => s.x === food.x && s.y === food.y));
+  }
+
+  // ==== Controls ====
+  const keyMap = {
+    ArrowUp:  {x:0, y:-1}, KeyW: {x:0, y:-1},
+    ArrowDown:{x:0, y:1},  KeyS: {x:0, y:1},
+    ArrowLeft:{x:-1,y:0},  KeyA: {x:-1,y:0},
+    ArrowRight:{x:1,y:0},  KeyD: {x:1,y:0},
+  };
+
+  addEventListener('keydown', e => {
+    if (e.code === 'Space') return togglePause();
+    if (e.code === 'KeyR') return reset();
+    if (!keyMap[e.code]) return;
+    const nd = keyMap[e.code];
+    if (snake.length > 1 && nd.x === -dir.x && nd.y === -dir.y) return;
+    nextDir = nd;
+  });
+
+  document.querySelectorAll('[data-dir]').forEach(btn => btn.addEventListener('click', () => {
+    const map = { up:{x:0,y:-1}, down:{x:0,y:1}, left:{x:-1,y:0}, right:{x:1,y:0} };
+    const nd = map[btn.dataset.dir];
+    if (snake.length > 1 && nd.x === -dir.x && nd.y === -dir.y) return;
+    nextDir = nd;
+  }));
+
+  document.getElementById('btn-pause').onclick = togglePause;
+  document.getElementById('btn-restart').onclick = reset;
+  document.getElementById('btn-faster').onclick = () => changeSpeed(0.85);
+  document.getElementById('btn-slower').onclick = () => changeSpeed(1.18);
+
+  function togglePause(){ running = !running; updateHUD(); }
+  function changeSpeed(mult){ tickMs = Math.max(60, Math.min(260, Math.round(tickMs*mult))); if(timer) { clearInterval(timer); timer=setInterval(tick, tickMs);} updateHUD(); }
+
+  // ==== Renderer ====
+  function drawGrid(){
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.lineWidth = 1;
+    for (let i=1;i<cells;i++) {
+      const p=i*grid; ctx.beginPath(); ctx.moveTo(p,0); ctx.lineTo(p,canvas.height); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0,p); ctx.lineTo(canvas.width,p); ctx.stroke();
+    }
+  }
+
+  function drawShrimp(x, y, isHead=false){
+    const px = x * grid, py = y * grid;
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    ctx.fillRect(px+2, py+2, grid-4, grid-4);
+    ctx.font = `${grid-4}px system-ui, apple color emoji, segoe ui emoji`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('🦐', px + grid/2, py + grid/2 + 1);
+
+    if (isHead) {
+      ctx.strokeStyle = 'rgba(34,211,238,.7)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(px+grid/2, py+1);
+      ctx.lineTo(px+grid/2-3, py+grid/2);
+      ctx.lineTo(px+grid/2+3, py+grid/2);
+      ctx.lineTo(px+grid/2-2, py+grid-2);
+      ctx.stroke();
+    }
+  }
+
+  function drawFood(){
+    const px = food.x * grid, py = food.y * grid;
+    ctx.fillStyle = '#22d3ee';
+    ctx.beginPath();
+    ctx.arc(px + grid/2, py + grid/2, grid*0.28, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  function draw(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    drawGrid();
+    snake.forEach((s,i)=>drawShrimp(s.x,s.y,i===snake.length-1));
+    drawFood();
+    if (!running) {
+      ctx.fillStyle = 'rgba(0,0,0,.45)';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle = '#e5e7eb';
+      ctx.font = 'bold 32px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Paused', canvas.width/2, canvas.height/2);
+    }
+  }
+
+  // ==== Game loop ====
+  function tick(){
+    if (!running) { draw(); return; }
+    dir = nextDir;
+    const head = { x: snake[snake.length-1].x + dir.x, y: snake[snake.length-1].y + dir.y };
+    if (head.x < 0 || head.x >= cells || head.y < 0 || head.y >= cells) { gameOver(); return; }
+    if (snake.some(s => s.x === head.x && s.y === head.y)) { gameOver(); return; }
+
+    const ate = head.x === food.x && head.y === food.y;
+    snake.push(head);
+    if (!ate) {
+      snake.shift();
+    } else {
+      score++;
+      spawnFood();
+      if (score % 5 === 0) changeSpeed(0.92);
+    }
+
+    updateHUD();
+    draw();
+  }
+
+  function updateHUD(){
+    document.getElementById('score').textContent = score;
+    document.getElementById('speed').textContent = (140 / tickMs).toFixed(1) + 'x';
+    document.getElementById('status').textContent = running ? 'Running' : 'Paused';
+  }
+
+  function gameOver(){
+    running = false; updateHUD();
+    ctx.fillStyle = 'rgba(220,38,38,.14)';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle = '#fecaca';
+    ctx.font = 'bold 28px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Game Over — Press R to restart', canvas.width/2, canvas.height/2);
+    clearInterval(timer);
+  }
+
+  reset();
+  </script>
+</body>
+</html>
